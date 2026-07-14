@@ -1,0 +1,580 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agenda de Contactos</title>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+const { useState, useMemo } = React;
+
+/* ---------------------------------------------------------
+   Agenda de Contactos — directorio de empleados
+   Paleta: papel #EDEAE7 · tarjeta #FFFFFF · tinta #232B32
+           carmesí #B23A2E (acción principal / pestaña)
+           verde ficha #2E6E68 (editar) · arena #C9C2B2 (bordes)
+   Tipografía: Georgia (display, tipo "libro de registro")
+               + Helvetica/Arial (cuerpo) + monoespaciada (teléfono)
+--------------------------------------------------------- */
+
+const CONTACTOS_INICIALES = [
+  { id: 1, nombre: "Juan Pérez", correo: "juan.perez@empresa.com", telefono: "0991234567" },
+  { id: 2, nombre: "José Torres", correo: "jose.torres@empresa.com", telefono: "0987654321" },
+  { id: 3, nombre: "María López", correo: "maria.lopez@empresa.com", telefono: "0965432109" },
+  { id: 4, nombre: "Juliana Sánchez", correo: "juliana.sanchez@empresa.com", telefono: "0912345678" },
+];
+
+const FORM_VACIO = { nombre: "", correo: "", telefono: "" };
+
+function validarContacto(datos) {
+  const errores = {};
+
+  if (!datos.nombre.trim()) {
+    errores.nombre = "Escribe el nombre completo.";
+  }
+
+  if (!datos.correo.trim()) {
+    errores.correo = "Escribe un correo electrónico.";
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo.trim())) {
+    errores.correo = "El correo no tiene un formato válido.";
+  }
+
+  if (!datos.telefono.trim()) {
+    errores.telefono = "Escribe un número telefónico.";
+  } else if (/[a-zA-Z]/.test(datos.telefono)) {
+    errores.telefono = "El teléfono no puede contener letras.";
+  } else if (!/^[0-9+\-\s()]+$/.test(datos.telefono.trim())) {
+    errores.telefono = "Usa solo números y símbolos como + - ( ).";
+  }
+
+  return errores;
+}
+
+function Iniciales({ nombre }) {
+  const letra = nombre.trim().charAt(0).toUpperCase() || "?";
+  return <div className="tarjeta-tab">{letra}</div>;
+}
+
+function CampoFormulario({ etiqueta, name, value, onChange, error, placeholder, type = "text" }) {
+  return (
+    <label className="campo">
+      <span className="campo-etiqueta">{etiqueta}</span>
+      <input
+        className={`campo-input ${error ? "campo-input--error" : ""}`}
+        type={type}
+        name={name}
+        value={value}
+        placeholder={placeholder}
+        onChange={onChange}
+        autoComplete="off"
+      />
+      {error && <span className="campo-error">{error}</span>}
+    </label>
+  );
+}
+
+function FormularioContacto({ datos, errores, enEdicion, onChange, onSubmit, onCancelar }) {
+  return (
+    <form className="panel-formulario" onSubmit={onSubmit} noValidate>
+      <div className="panel-formulario-encabezado">
+        <div>
+          <span className="eyebrow">{enEdicion ? "Editando registro" : "Nuevo registro"}</span>
+          <h2>{enEdicion ? "Actualizar contacto" : "Registrar contacto"}</h2>
+        </div>
+        <div className="panel-formulario-acciones">
+          {enEdicion && (
+            <button type="button" className="boton boton--fantasma" onClick={onCancelar}>
+              Cancelar
+            </button>
+          )}
+          <button type="submit" className="boton boton--principal">
+            {enEdicion ? "Actualizar" : "Guardar"}
+          </button>
+        </div>
+      </div>
+
+      <div className="campos-grid">
+        <CampoFormulario
+          etiqueta="Nombre completo"
+          name="nombre"
+          value={datos.nombre}
+          onChange={onChange}
+          error={errores.nombre}
+          placeholder="Ej. Ana Gómez"
+        />
+        <CampoFormulario
+          etiqueta="Correo electrónico"
+          name="correo"
+          value={datos.correo}
+          onChange={onChange}
+          error={errores.correo}
+          placeholder="ana.gomez@empresa.com"
+        />
+        <CampoFormulario
+          etiqueta="Teléfono"
+          name="telefono"
+          value={datos.telefono}
+          onChange={onChange}
+          error={errores.telefono}
+          placeholder="0991234567"
+        />
+      </div>
+    </form>
+  );
+}
+
+function TarjetaContacto({ contacto, onEditar, onEliminar }) {
+  return (
+    <li className="tarjeta">
+      <div className="tarjeta-cabecera">
+        <div className="tarjeta-identidad">
+          <Iniciales nombre={contacto.nombre} />
+          <p className="tarjeta-nombre">{contacto.nombre}</p>
+        </div>
+        <div className="tarjeta-acciones">
+          <button className="boton boton--editar" onClick={() => onEditar(contacto)}>
+            Editar
+          </button>
+          <button className="boton boton--eliminar" onClick={() => onEliminar(contacto)}>
+            Eliminar
+          </button>
+        </div>
+      </div>
+      <div className="tarjeta-info">
+        <p className="tarjeta-dato">{contacto.correo}</p>
+        <p className="tarjeta-dato tarjeta-dato--mono">{contacto.telefono}</p>
+      </div>
+    </li>
+  );
+}
+
+function ModalConfirmacion({ contacto, onConfirmar, onCancelar }) {
+  if (!contacto) return null;
+  return (
+    <div className="modal-fondo" role="dialog" aria-modal="true">
+      <div className="modal-caja">
+        <span className="eyebrow eyebrow--alerta">Eliminar registro</span>
+        <p className="modal-texto">
+          ¿Seguro que deseas eliminar a <strong>{contacto.nombre}</strong> del directorio? Esta
+          acción no se puede deshacer.
+        </p>
+        <div className="modal-acciones">
+          <button className="boton boton--fantasma" onClick={onCancelar}>
+            Cancelar
+          </button>
+          <button className="boton boton--eliminar boton--solido" onClick={onConfirmar}>
+            Sí, eliminar
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AgendaContactos() {
+  const [contactos, setContactos] = useState(CONTACTOS_INICIALES);
+  const [busqueda, setBusqueda] = useState("");
+  const [datosFormulario, setDatosFormulario] = useState(FORM_VACIO);
+  const [errores, setErrores] = useState({});
+  const [idEnEdicion, setIdEnEdicion] = useState(null);
+  const [contactoAEliminar, setContactoAEliminar] = useState(null);
+  const [aviso, setAviso] = useState("");
+
+  const contactosFiltrados = useMemo(() => {
+    const termino = busqueda.trim().toLowerCase();
+    if (!termino) return contactos;
+    return contactos.filter((c) => c.nombre.toLowerCase().includes(termino));
+  }, [contactos, busqueda]);
+
+  function mostrarAviso(texto) {
+    setAviso(texto);
+    window.clearTimeout(mostrarAviso._t);
+    mostrarAviso._t = window.setTimeout(() => setAviso(""), 2500);
+  }
+
+  function manejarCambioFormulario(evento) {
+    const { name, value } = evento.target;
+    setDatosFormulario((prev) => ({ ...prev, [name]: value }));
+    if (errores[name]) {
+      setErrores((prev) => ({ ...prev, [name]: undefined }));
+    }
+  }
+
+  function manejarEnvio(evento) {
+    evento.preventDefault();
+    const erroresEncontrados = validarContacto(datosFormulario);
+    setErrores(erroresEncontrados);
+    if (Object.keys(erroresEncontrados).length > 0) return;
+
+    if (idEnEdicion !== null) {
+      setContactos((prev) =>
+        prev.map((c) =>
+          c.id === idEnEdicion
+            ? { ...c, ...datosFormulario, nombre: datosFormulario.nombre.trim() }
+            : c
+        )
+      );
+      mostrarAviso("Contacto actualizado.");
+    } else {
+      const nuevoContacto = {
+        id: Date.now(),
+        nombre: datosFormulario.nombre.trim(),
+        correo: datosFormulario.correo.trim(),
+        telefono: datosFormulario.telefono.trim(),
+      };
+      setContactos((prev) => [nuevoContacto, ...prev]);
+      mostrarAviso("Contacto registrado.");
+    }
+
+    setDatosFormulario(FORM_VACIO);
+    setErrores({});
+    setIdEnEdicion(null);
+  }
+
+  function iniciarEdicion(contacto) {
+    setIdEnEdicion(contacto.id);
+    setDatosFormulario({
+      nombre: contacto.nombre,
+      correo: contacto.correo,
+      telefono: contacto.telefono,
+    });
+    setErrores({});
+  }
+
+  function cancelarEdicion() {
+    setIdEnEdicion(null);
+    setDatosFormulario(FORM_VACIO);
+    setErrores({});
+  }
+
+  function confirmarEliminacion() {
+    setContactos((prev) => prev.filter((c) => c.id !== contactoAEliminar.id));
+    if (idEnEdicion === contactoAEliminar.id) cancelarEdicion();
+    mostrarAviso("Contacto eliminado.");
+    setContactoAEliminar(null);
+  }
+
+  return (
+    <div className="agenda-raiz">
+      <style>{`
+        .agenda-raiz {
+          --paper: #EEF0F6;
+          --card: #FFFFFF;
+          --ink: #23263A;
+          --ink-soft: #6B6F8A;
+          --crimson: #C9852B;
+          --crimson-dark: #A66A1D;
+          --teal: #6C4F8C;
+          --teal-dark: #55407A;
+          --sand: #D8DBEA;
+          --error: #C1443A;
+          font-family: Helvetica, Arial, sans-serif;
+          color: var(--ink);
+          background: var(--paper);
+          min-height: 100%;
+          padding: 2.5rem 1.25rem 4rem;
+          box-sizing: border-box;
+        }
+        .agenda-raiz *, .agenda-raiz *::before, .agenda-raiz *::after { box-sizing: border-box; }
+
+        .agenda-contenedor { max-width: 780px; margin: 0 auto; }
+
+        .agenda-encabezado { margin-bottom: 1.75rem; }
+        .agenda-encabezado .eyebrow { display: block; margin-bottom: .35rem; }
+        .agenda-encabezado h1 {
+          font-family: Georgia, 'Times New Roman', serif;
+          font-weight: 700;
+          font-size: 2.1rem;
+          margin: 0 0 .3rem;
+          letter-spacing: -0.01em;
+        }
+        .agenda-encabezado p {
+          margin: 0;
+          color: var(--ink-soft);
+          font-size: .95rem;
+        }
+
+        .eyebrow {
+          font-size: .72rem;
+          letter-spacing: .12em;
+          text-transform: uppercase;
+          color: var(--crimson);
+          font-weight: 700;
+        }
+        .eyebrow--alerta { color: var(--crimson-dark); }
+
+        .barra-busqueda {
+          position: relative;
+          margin-bottom: 1.75rem;
+        }
+        .barra-busqueda input {
+          width: 100%;
+          padding: .85rem 1rem .85rem 2.6rem;
+          border-radius: 10px;
+          border: 1px solid var(--sand);
+          background: var(--card);
+          font-size: .98rem;
+          color: var(--ink);
+          outline: none;
+          transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .barra-busqueda input:focus {
+          border-color: var(--crimson);
+          box-shadow: 0 0 0 3px rgba(178,58,46,0.15);
+        }
+        .barra-busqueda-icono {
+          position: absolute;
+          left: .95rem;
+          top: 50%;
+          transform: translateY(-50%);
+          color: var(--ink-soft);
+          font-size: 1rem;
+          pointer-events: none;
+        }
+
+        .panel-formulario {
+          background: var(--card);
+          border: 1px solid var(--sand);
+          border-radius: 14px;
+          padding: 1.5rem 1.5rem 1.35rem;
+          margin-bottom: 2rem;
+          box-shadow: 0 1px 2px rgba(35,43,50,0.04);
+        }
+        .panel-formulario-encabezado {
+          margin-bottom: 1.1rem;
+          display: flex;
+          align-items: flex-start;
+          justify-content: space-between;
+          gap: 1rem;
+          flex-wrap: wrap;
+        }
+        .panel-formulario-encabezado h2 {
+          font-family: Georgia, 'Times New Roman', serif;
+          margin: .2rem 0 0;
+          font-size: 1.3rem;
+        }
+
+        .campos-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+          gap: 1rem;
+          margin-bottom: 1.2rem;
+        }
+        .campo { display: flex; flex-direction: column; gap: .4rem; }
+        .campo-etiqueta { font-size: .82rem; font-weight: 700; color: var(--ink); }
+        .campo-input {
+          padding: .65rem .75rem;
+          border-radius: 8px;
+          border: 1px solid var(--sand);
+          font-size: .95rem;
+          font-family: inherit;
+          color: var(--ink);
+          outline: none;
+          background: #FCFBF9;
+          transition: border-color .15s ease, box-shadow .15s ease;
+        }
+        .campo-input:focus {
+          border-color: var(--teal);
+          box-shadow: 0 0 0 3px rgba(46,110,104,0.14);
+          background: #fff;
+        }
+        .campo-input--error { border-color: var(--error); }
+        .campo-input--error:focus { box-shadow: 0 0 0 3px rgba(178,58,46,0.14); }
+        .campo-error { font-size: .78rem; color: var(--error); }
+
+        .panel-formulario-acciones { display: flex; gap: .6rem; flex-shrink: 0; }
+
+        .boton {
+          font-family: inherit;
+          font-size: .92rem;
+          font-weight: 700;
+          border-radius: 8px;
+          padding: .65rem 1.2rem;
+          border: 1px solid transparent;
+          cursor: pointer;
+          transition: transform .08s ease, background .15s ease, box-shadow .15s ease;
+        }
+        .boton:active { transform: translateY(1px); }
+        .boton--principal { background: var(--crimson); color: #fff; }
+        .boton--principal:hover { background: var(--crimson-dark); }
+        .boton--fantasma { background: transparent; color: var(--ink-soft); border-color: var(--sand); }
+        .boton--fantasma:hover { color: var(--ink); border-color: var(--ink-soft); }
+        .boton--editar { background: rgba(46,110,104,0.1); color: var(--teal-dark); }
+        .boton--editar:hover { background: rgba(46,110,104,0.18); }
+        .boton--eliminar { background: rgba(178,58,46,0.08); color: var(--crimson-dark); }
+        .boton--eliminar:hover { background: rgba(178,58,46,0.16); }
+        .boton--solido { background: var(--crimson); color: #fff; }
+        .boton--solido:hover { background: var(--crimson-dark); }
+
+        .lista-contactos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .7rem; }
+
+        .tarjeta {
+          background: var(--card);
+          border: 1px solid var(--sand);
+          border-left: 4px solid var(--crimson);
+          border-radius: 10px;
+          padding: .9rem 1rem;
+          box-shadow: 0 1px 2px rgba(35,43,50,0.03);
+        }
+        .tarjeta-cabecera {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: .75rem;
+          flex-wrap: wrap;
+        }
+        .tarjeta-identidad { display: flex; align-items: center; gap: .7rem; min-width: 0; }
+        .tarjeta-tab {
+          flex: 0 0 auto;
+          width: 40px;
+          height: 40px;
+          border-radius: 8px;
+          background: var(--paper);
+          border: 1px solid var(--sand);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          font-family: Georgia, serif;
+          font-weight: 700;
+          color: var(--crimson);
+        }
+        .tarjeta-info { padding-left: 3.05rem; }
+        .tarjeta-nombre { margin: 0; font-weight: 700; font-size: 1rem; }
+        .tarjeta-dato { margin: .12rem 0 0; font-size: .85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+        .tarjeta-dato--mono { font-family: 'Courier New', monospace; letter-spacing: .01em; }
+        .tarjeta-acciones { flex: 0 0 auto; display: flex; gap: .5rem; }
+
+        .lista-vacia {
+          text-align: center;
+          padding: 2.5rem 1rem;
+          color: var(--ink-soft);
+          border: 1px dashed var(--sand);
+          border-radius: 12px;
+          background: var(--card);
+        }
+        .lista-vacia strong { display: block; color: var(--ink); margin-bottom: .3rem; font-family: Georgia, serif; font-size: 1.05rem; }
+
+        .contador {
+          font-size: .8rem;
+          color: var(--ink-soft);
+          margin: 0 0 .7rem;
+        }
+
+        .aviso {
+          position: fixed;
+          bottom: 1.5rem;
+          left: 50%;
+          transform: translateX(-50%);
+          background: var(--ink);
+          color: #fff;
+          padding: .65rem 1.1rem;
+          border-radius: 8px;
+          font-size: .88rem;
+          box-shadow: 0 6px 18px rgba(0,0,0,0.2);
+          z-index: 50;
+        }
+
+        .modal-fondo {
+          position: fixed;
+          inset: 0;
+          background: rgba(35,43,50,0.45);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 1rem;
+          z-index: 40;
+        }
+        .modal-caja {
+          background: var(--card);
+          border-radius: 14px;
+          padding: 1.5rem;
+          max-width: 380px;
+          width: 100%;
+          box-shadow: 0 20px 40px rgba(0,0,0,0.2);
+        }
+        .modal-texto { margin: .5rem 0 1.2rem; font-size: .95rem; line-height: 1.45; }
+        .modal-acciones { display: flex; justify-content: flex-end; gap: .6rem; }
+
+        @media (max-width: 480px) {
+          .tarjeta-acciones { width: 100%; justify-content: flex-end; }
+          .tarjeta-info { padding-left: 0; margin-top: .6rem; }
+          .panel-formulario-acciones { width: 100%; justify-content: flex-end; }
+        }
+      `}</style>
+
+      <div className="agenda-contenedor">
+        <header className="agenda-encabezado">
+          <span className="eyebrow">Directorio interno</span>
+          <h1>Agenda de contactos</h1>
+          <p>Registra, busca, edita y elimina los contactos de los empleados.</p>
+        </header>
+
+        <div className="barra-busqueda">
+          <span className="barra-busqueda-icono">🔍</span>
+          <input
+            type="text"
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por nombre…"
+            aria-label="Buscar contacto por nombre"
+          />
+        </div>
+
+        <FormularioContacto
+          datos={datosFormulario}
+          errores={errores}
+          enEdicion={idEnEdicion !== null}
+          onChange={manejarCambioFormulario}
+          onSubmit={manejarEnvio}
+          onCancelar={cancelarEdicion}
+        />
+
+        <p className="contador">
+          {contactosFiltrados.length} de {contactos.length} contacto
+          {contactos.length === 1 ? "" : "s"}
+        </p>
+
+        {contactosFiltrados.length === 0 ? (
+          <div className="lista-vacia">
+            <strong>{busqueda ? "Sin coincidencias" : "Aún no hay contactos"}</strong>
+            {busqueda
+              ? "Ningún nombre coincide con tu búsqueda."
+              : "Usa el formulario de arriba para registrar el primero."}
+          </div>
+        ) : (
+          <ul className="lista-contactos">
+            {contactosFiltrados.map((contacto) => (
+              <TarjetaContacto
+                key={contacto.id}
+                contacto={contacto}
+                onEditar={iniciarEdicion}
+                onEliminar={setContactoAEliminar}
+              />
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <ModalConfirmacion
+        contacto={contactoAEliminar}
+        onConfirmar={confirmarEliminacion}
+        onCancelar={() => setContactoAEliminar(null)}
+      />
+
+      {aviso && <div className="aviso">{aviso}</div>}
+    </div>
+  );
+}
+
+    const raiz = ReactDOM.createRoot(document.getElementById("root"));
+    raiz.render(<AgendaContactos />);
+  </script>
+</body>
+</html>
